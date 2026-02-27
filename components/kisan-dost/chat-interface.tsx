@@ -8,6 +8,36 @@ import { cn } from "@/lib/utils"
 import { useAuth, Language } from "@/lib/auth-context"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
+import { useState } from "react";
+
+const speak = (text: string) => {
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = "te-IN";
+  window.speechSynthesis.speak(speech);
+};
+
+const startVoiceInput = function () {
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    (window as any).webkitSpeechRecognition;
+
+  const recognition = new SpeechRecognition();
+  recognition.lang = "te-IN";
+
+  recognition.start();
+
+  recognition.onresult = (event: any) => {
+    const voiceText =
+      event.results[0][0].transcript;
+
+    const inputBox =
+      document.querySelector("input");
+
+    if (inputBox)
+      (inputBox as HTMLInputElement).value =
+        voiceText;
+  };
+};
 
 const LANGUAGE_OPTIONS: { value: Language; label: string }[] = [
   { value: "telugu", label: "తెలుగు" },
@@ -378,45 +408,50 @@ export function ChatInterface() {
       )}
 
       {/* Input */}
-      <div className="border-t bg-white px-4 py-3">
-        <form onSubmit={handleSubmit} className="flex gap-2">
-          <div className="flex-1 relative">
-            <input
-              type="text"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              placeholder={texts.placeholder}
-              className="w-full px-4 py-2.5 pr-10 rounded-full border focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              disabled={isLoading}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8",
-                isListening && "text-red-500"
-              )}
-              onClick={toggleListening}
-            >
-              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </Button>
-          </div>
-          <Button
-            type="submit"
-            size="icon"
-            className="rounded-full w-10 h-10 bg-emerald-500 hover:bg-emerald-600"
-            disabled={!inputValue.trim() || isLoading}
-          >
-            {isLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-          </Button>
-        </form>
+      {/* ---------------- CHAT INPUT SECTION ---------------- */}
+
+      <div className="flex gap-2 p-3 border-t">
+
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ask Aura about farming..."
+          className="flex-1 border rounded px-3 py-2"
+        />
+
+        {/* 🎤 VOICE BUTTON */}
+        <button
+          onClick={() => startVoiceInput()}
+          className="bg-green-600 text-white px-3 rounded"
+        >
+          🎤
+        </button>
+
+        {/* SEND BUTTON */}
+        <button
+          onClick={() => sendMessage(input)}
+          className="bg-blue-600 text-white px-4 rounded"
+        >
+          Send
+        </button>
+
       </div>
-    </div>
+      <Button
+        type="submit"
+        size="icon"
+        className="rounded-full w-10 h-10 bg-emerald-500 hover:bg-emerald-600"
+        disabled={!inputValue.trim() || isLoading}
+      >
+        {isLoading ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : (
+          <Send className="w-4 h-4" />
+        )}
+      </Button>
+    </form>
+      </div >
+    </div >
   )
 }
 
