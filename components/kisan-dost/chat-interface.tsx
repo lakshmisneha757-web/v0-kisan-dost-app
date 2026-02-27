@@ -1,20 +1,17 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { Send, Mic, MicOff, Sprout, User, Loader2, Sparkles, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { Language } from "@/lib/auth-context"
+import { useChat } from "@ai-sdk/react"
+import { DefaultChatTransport } from "ai"
+import { useState } from "react"
 
 interface ChatInterfaceProps {
   language: Language
-}
-
-interface Message {
-  id: string
-  role: "user" | "assistant"
-  content: string
 }
 
 const getQuickQuestions = (language: Language) => {
@@ -36,9 +33,9 @@ const getQuickQuestions = (language: Language) => {
     default:
       return [
         "Which crops to grow this season?",
-        "How to protect from pests?",
-        "When to water crops?",
-        "What are onion prices?",
+        "How to protect crops from pests?",
+        "When should I water my crops?",
+        "What are current onion prices?",
       ]
   }
 }
@@ -50,58 +47,79 @@ const getTexts = (language: Language) => {
         title: "కిసాన్ దోస్త్ AI",
         subtitle: "వ్యవసాయం గురించి అడగండి",
         greeting: "నమస్కారం రైతు!",
-        welcomeText: "నేను మీ వ్యవసాయ సహాయకుడిని. పంటలు, మార్కెట్ ధరలు గురించి అడగండి.",
+        welcomeText: "నేను మీ వ్యవసాయ సహాయకుడిని. పంటలు, మార్కెట్ ధరలు, పురుగుమందులు గురించి అడగండి.",
         quickQuestions: "త్వరిత ప్రశ్నలు:",
         placeholder: "మీ ప్రశ్న టైప్ చేయండి...",
         thinking: "ఆలోచిస్తున్నాను...",
         listening: "వింటున్నాను...",
         speakNow: "మాట్లాడండి",
         listen: "వినండి",
+        error: "క్షమించండి, తప్పు జరిగింది. మళ్లీ ప్రయత్నించండి.",
       }
     case "hindi":
       return {
         title: "किसान दोस्त AI",
         subtitle: "खेती के बारे में पूछें",
-        greeting: "नमस्ते किसान!",
-        welcomeText: "मैं आपका कृषि सहायक हूं। फसलों, बाजार भाव के बारे में पूछें।",
+        greeting: "नमस्ते किसान भाई!",
+        welcomeText: "मैं आपका कृषि सहायक हूं। फसलों, बाजार भाव, कीटनाशकों के बारे में पूछें।",
         quickQuestions: "त्वरित प्रश्न:",
         placeholder: "अपना प्रश्न टाइप करें...",
         thinking: "सोच रहा हूं...",
         listening: "सुन रहा हूं...",
         speakNow: "बोलें",
         listen: "सुनें",
+        error: "क्षमा करें, कुछ गलत हुआ। फिर से प्रयास करें।",
       }
     default:
       return {
         title: "Kisan Dost AI",
         subtitle: "Ask about farming",
         greeting: "Hello Farmer!",
-        welcomeText: "I am your farming assistant. Ask me about crops and market prices.",
+        welcomeText: "I am your farming assistant. Ask me about crops, market prices, pest control, and more.",
         quickQuestions: "Quick Questions:",
         placeholder: "Type your question...",
         thinking: "Thinking...",
         listening: "Listening...",
         speakNow: "Speak now",
         listen: "Listen",
+        error: "Sorry, something went wrong. Please try again.",
       }
   }
 }
 
 export function ChatInterface({ language }: ChatInterfaceProps) {
-  const [input, setInput] = useState("")
-  const [messages, setMessages] = useState<Message[]>([])
-  const [isLoading, setIsLoading] = useState(false)
   const [isListening, setIsListening] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [autoSpeak, setAutoSpeak] = useState(false)
-  
+  const [inputValue, setInputValue] = useState("")
+
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
   const synthRef = useRef<SpeechSynthesis | null>(null)
-  const abortControllerRef = useRef<AbortController | null>(null)
 
   const texts = getTexts(language)
   const quickQuestions = getQuickQuestions(language)
+
+  const { messages, sendMessage, status } = useChat({
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+      prepareSendMessagesRequest: ({ messages }) => ({
+        body: {
+          messages: messages
+            .map((m) => {
+              const textPart = m.parts?.find((p) => p.type === "text")
+              return textPart
+                ? { role: m.role, content: (textPart as { type: "text"; text: string }).text }
+                : null
+            })
+            .filter(Boolean),
+          language,
+        },
+      }),
+    }),
+  })
+
+  const isLoading = status === "streaming" || status === "submitted"
 
   // Initialize speech synthesis
   useEffect(() => {
@@ -111,23 +129,21 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   }, [])
 
   // Speak text
-  const speak = useCallback((text: string) => {
-    if (!synthRef.current || !text) return
-    
-    synthRef.current.cancel()
-    
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-US"
-    utterance.rate = 0.9
-    
-    utterance.onstart = () => setIsSpeaking(true)
-    utterance.onend = () => setIsSpeaking(false)
-    utterance.onerror = () => setIsSpeaking(false)
-    
-    synthRef.current.speak(utterance)
-  }, [language])
+  const speak = useCallback(
+    (text: string) => {
+      if (!synthRef.current || !text) return
+      synthRef.current.cancel()
+      const utterance = new SpeechSynthesisUtterance(text)
+      utterance.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-US"
+      utterance.rate = 0.9
+      utterance.onstart = () => setIsSpeaking(true)
+      utterance.onend = () => setIsSpeaking(false)
+      utterance.onerror = () => setIsSpeaking(false)
+      synthRef.current.speak(utterance)
+    },
+    [language]
+  )
 
-  // Stop speaking
   const stopSpeaking = useCallback(() => {
     if (synthRef.current) {
       synthRef.current.cancel()
@@ -135,131 +151,18 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     }
   }, [])
 
-  // Send message to API
-  const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || isLoading) return
-
-    // Cancel any ongoing request
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort()
-    }
-    abortControllerRef.current = new AbortController()
-
-    const userMsg: Message = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      content: text.trim(),
-    }
-
-    const allMessages = [...messages, userMsg]
-    setMessages(allMessages)
-    setInput("")
-    setIsLoading(true)
-
-    const assistantId = `assistant-${Date.now()}`
-
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: allMessages.map(m => ({ role: m.role, content: m.content })),
-          language,
-        }),
-        signal: abortControllerRef.current.signal,
-      })
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error("No reader")
-
-      const decoder = new TextDecoder()
-      let fullContent = ""
-
-      // Add empty assistant message
-      setMessages(prev => [...prev, { id: assistantId, role: "assistant", content: "" }])
-
-      let buffer = ""
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split("\n")
-        buffer = lines.pop() || "" // Keep incomplete line in buffer
-        
-        console.log("[v0] Stream lines:", lines)
-
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-
-          // Parse AI SDK data stream format
-          // Format: 0:"text" for text chunks
-          // Format: e:{...} for errors
-          // Format: d:{...} for done
-          if (trimmed.startsWith("0:")) {
-            try {
-              // The content after 0: is a JSON string
-              const jsonContent = trimmed.substring(2)
-              const textContent = JSON.parse(jsonContent)
-              if (typeof textContent === "string") {
-                fullContent += textContent
-                setMessages(prev =>
-                  prev.map(m =>
-                    m.id === assistantId ? { ...m, content: fullContent } : m
-                  )
-                )
-              }
-            } catch {
-              // If JSON parsing fails, try treating it as raw text
-              const rawText = trimmed.substring(2)
-              if (rawText.startsWith('"') && rawText.endsWith('"')) {
-                const text = rawText.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"')
-                fullContent += text
-                setMessages(prev =>
-                  prev.map(m =>
-                    m.id === assistantId ? { ...m, content: fullContent } : m
-                  )
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // Auto-speak if enabled
-      if (autoSpeak && fullContent) {
-        speak(fullContent)
-      }
-
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return
-      }
-      
-      const errorMsg = language === "telugu"
-        ? "క్షమించండి, తప్పు జరిగింది. మళ్లీ ప్రయత్నించండి."
-        : language === "hindi"
-        ? "क्षमा करें, कुछ गलत हुआ। फिर से प्रयास करें।"
-        : "Sorry, something went wrong. Please try again."
-
-      setMessages(prev => {
-        const filtered = prev.filter(m => m.id !== assistantId)
-        return [...filtered, { id: assistantId, role: "assistant", content: errorMsg }]
-      })
-    } finally {
-      setIsLoading(false)
-    }
-  }, [messages, isLoading, language, autoSpeak, speak])
+  // Auto-speak last assistant message when streaming completes
+  useEffect(() => {
+    if (!autoSpeak || status !== "ready" || messages.length === 0) return
+    const last = messages[messages.length - 1]
+    if (last.role !== "assistant") return
+    const textPart = last.parts?.find((p) => p.type === "text") as { type: "text"; text: string } | undefined
+    if (textPart?.text) speak(textPart.text)
+  }, [status, autoSpeak, messages, speak])
 
   // Initialize speech recognition
   useEffect(() => {
     if (typeof window === "undefined") return
-
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) return
 
@@ -271,33 +174,31 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript
       if (transcript) {
-        sendMessage(transcript)
+        sendMessage({ text: transcript })
+        setInputValue("")
       }
     }
-
     recognition.onerror = () => setIsListening(false)
     recognition.onend = () => setIsListening(false)
 
     recognitionRef.current = recognition
-
-    return () => {
-      recognition.abort()
-    }
+    return () => recognition.abort()
   }, [language, sendMessage])
 
-  // Scroll to bottom
+  // Scroll to bottom on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    sendMessage(input)
+    if (!inputValue.trim() || isLoading) return
+    sendMessage({ text: inputValue.trim() })
+    setInputValue("")
   }
 
   const toggleListening = () => {
     if (!recognitionRef.current) return
-    
     if (isListening) {
       recognitionRef.current.stop()
     } else {
@@ -305,6 +206,15 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       recognitionRef.current.start()
       setIsListening(true)
     }
+  }
+
+  // Extract text content from a message's parts
+  const getMessageText = (parts: { type: string; text?: string }[] | undefined) => {
+    if (!parts) return ""
+    return parts
+      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .map((p) => p.text)
+      .join("")
   }
 
   return (
@@ -345,7 +255,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
               </div>
               <h2 className="text-lg font-semibold mb-2 text-gray-800">{texts.greeting}</h2>
               <p className="text-gray-500 text-sm mb-6">{texts.welcomeText}</p>
-              
               <p className="text-xs text-gray-400 mb-3">{texts.quickQuestions}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {quickQuestions.map((q, i) => (
@@ -354,7 +263,9 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                     variant="outline"
                     size="sm"
                     className="text-xs"
-                    onClick={() => sendMessage(q)}
+                    onClick={() => {
+                      sendMessage({ text: q })
+                    }}
                     disabled={isLoading}
                   >
                     {q}
@@ -364,47 +275,52 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
             </div>
           ) : (
             <>
-              {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={cn("flex gap-2", msg.role === "user" ? "flex-row-reverse" : "")}
-                >
+              {messages.map((msg) => {
+                const text = getMessageText(msg.parts as { type: string; text?: string }[])
+                return (
                   <div
-                    className={cn(
-                      "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
-                      msg.role === "user" ? "bg-emerald-100" : "bg-emerald-500"
-                    )}
+                    key={msg.id}
+                    className={cn("flex gap-2", msg.role === "user" ? "flex-row-reverse" : "")}
                   >
-                    {msg.role === "user" ? (
-                      <User className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <Sprout className="w-4 h-4 text-white" />
-                    )}
+                    <div
+                      className={cn(
+                        "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+                        msg.role === "user" ? "bg-emerald-100" : "bg-emerald-500"
+                      )}
+                    >
+                      {msg.role === "user" ? (
+                        <User className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Sprout className="w-4 h-4 text-white" />
+                      )}
+                    </div>
+                    <Card
+                      className={cn(
+                        "px-3 py-2 max-w-[80%]",
+                        msg.role === "user"
+                          ? "bg-emerald-500 text-white border-0"
+                          : "bg-white"
+                      )}
+                    >
+                      <p className="text-sm whitespace-pre-wrap leading-relaxed">
+                        {text || (isLoading ? "..." : "")}
+                      </p>
+                      {msg.role === "assistant" && text && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="mt-1 h-6 text-xs text-gray-500 hover:text-emerald-600 p-0"
+                          onClick={() => speak(text)}
+                        >
+                          <Volume2 className="w-3 h-3 mr-1" />
+                          {texts.listen}
+                        </Button>
+                      )}
+                    </Card>
                   </div>
-                  <Card
-                    className={cn(
-                      "px-3 py-2 max-w-[80%]",
-                      msg.role === "user"
-                        ? "bg-emerald-500 text-white border-0"
-                        : "bg-white"
-                    )}
-                  >
-                    <p className="text-sm whitespace-pre-wrap">{msg.content || "..."}</p>
-                    {msg.role === "assistant" && msg.content && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="mt-1 h-6 text-xs text-gray-500 hover:text-emerald-600 p-0"
-                        onClick={() => speak(msg.content)}
-                      >
-                        <Volume2 className="w-3 h-3 mr-1" />
-                        {texts.listen}
-                      </Button>
-                    )}
-                  </Card>
-                </div>
-              ))}
-              
+                )
+              })}
+
               {isLoading && messages[messages.length - 1]?.role === "user" && (
                 <div className="flex gap-2">
                   <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center">
@@ -429,7 +345,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
         <div className="bg-red-50 px-4 py-2 text-center">
           <div className="flex items-center justify-center gap-2 text-red-600 text-sm">
             <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-            {texts.listening} - {texts.speakNow}
+            {texts.listening} — {texts.speakNow}
           </div>
         </div>
       )}
@@ -440,8 +356,8 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
           <div className="flex-1 relative">
             <input
               type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
               placeholder={texts.placeholder}
               className="w-full px-4 py-2.5 pr-10 rounded-full border focus:outline-none focus:ring-2 focus:ring-emerald-500"
               disabled={isLoading}
@@ -463,9 +379,13 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
             type="submit"
             size="icon"
             className="rounded-full w-10 h-10 bg-emerald-500 hover:bg-emerald-600"
-            disabled={!input.trim() || isLoading}
+            disabled={!inputValue.trim() || isLoading}
           >
-            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {isLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
           </Button>
         </form>
       </div>
