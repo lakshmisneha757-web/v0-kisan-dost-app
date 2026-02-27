@@ -1,29 +1,183 @@
 "use client"
 
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useCallback } from "react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
-import { Send, Mic, Sprout, User, Loader2, Sparkles } from "lucide-react"
+import { Send, Mic, MicOff, Sprout, User, Loader2, Sparkles, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { Language } from "@/lib/auth-context"
 
-const quickQuestions = [
-  "ఈ సీజన్‌లో ఏ పంటలు పండించాలి?",
-  "పురుగుల నుండి పంటలను ఎలా రక్షించాలి?",
-  "గోధుమకు నీరు పెట్టడానికి మంచి సమయం ఏది?",
-  "ప్రస్తుత ఉల్లి ధరలు ఎంత?",
-]
+interface ChatInterfaceProps {
+  language: Language
+}
 
-export function ChatInterface() {
+const getQuickQuestions = (language: Language) => {
+  switch (language) {
+    case "telugu":
+      return [
+        "ఈ సీజన్‌లో ఏ పంటలు పండించాలి?",
+        "పురుగుల నుండి పంటలను ఎలా రక్షించాలి?",
+        "గోధుమకు నీరు పెట్టడానికి మంచి సమయం ఏది?",
+        "ప్రస్తుత ఉల్లి ధరలు ఎంత?",
+      ]
+    case "hindi":
+      return [
+        "इस सीजन में कौन सी फसल उगाएं?",
+        "कीटों से फसल कैसे बचाएं?",
+        "गेहूं में पानी देने का सही समय?",
+        "प्याज का वर्तमान भाव क्या है?",
+      ]
+    default:
+      return [
+        "Which crops should I grow this season?",
+        "How to protect crops from pests?",
+        "Best time to water wheat?",
+        "What are current onion prices?",
+      ]
+  }
+}
+
+const getTexts = (language: Language) => {
+  switch (language) {
+    case "telugu":
+      return {
+        title: "కిసాన్ దోస్త్ AI",
+        subtitle: "వ్యవసాయం గురించి ఏదైనా అడగండి",
+        greeting: "నమస్కారం, రైతు!",
+        welcomeText: "నేను మీ డిజిటల్ వ్యవసాయ సహాయకుడిని. పంటలు, వాతావరణం, మార్కెట్ ధరలు లేదా ఏదైనా వ్యవసాయ సలహా గురించి నన్ను అడగండి.",
+        quickQuestions: "త్వరిత ప్రశ్నలు:",
+        placeholder: "మీ ప్రశ్న టైప్ చేయండి...",
+        thinking: "ఆలోచిస్తున్నాను...",
+        listening: "వింటున్నాను...",
+        speakNow: "ఇప్పుడు మాట్లాడండి",
+        voiceNotSupported: "వాయిస్ మద్దతు లేదు",
+      }
+    case "hindi":
+      return {
+        title: "किसान दोस्त AI",
+        subtitle: "खेती के बारे में कुछ भी पूछें",
+        greeting: "नमस्ते, किसान!",
+        welcomeText: "मैं आपका डिजिटल कृषि सहायक हूं। फसलों, मौसम, बाजार भाव या किसी भी कृषि सलाह के बारे में मुझसे पूछें।",
+        quickQuestions: "त्वरित प्रश्न:",
+        placeholder: "अपना प्रश्न टाइप करें...",
+        thinking: "सोच रहा हूं...",
+        listening: "सुन रहा हूं...",
+        speakNow: "अब बोलें",
+        voiceNotSupported: "वॉयस सपोर्ट नहीं है",
+      }
+    default:
+      return {
+        title: "Kisan Dost AI",
+        subtitle: "Ask anything about farming",
+        greeting: "Hello, Farmer!",
+        welcomeText: "I am your digital farming assistant. Ask me about crops, weather, market prices, or any farming advice.",
+        quickQuestions: "Quick Questions:",
+        placeholder: "Type your question...",
+        thinking: "Thinking...",
+        listening: "Listening...",
+        speakNow: "Speak now",
+        voiceNotSupported: "Voice not supported",
+      }
+  }
+}
+
+export function ChatInterface({ language }: ChatInterfaceProps) {
   const [input, setInput] = useState("")
+  const [isListening, setIsListening] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
+  const [autoSpeak, setAutoSpeak] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  
+  const recognitionRef = useRef<SpeechRecognition | null>(null)
+  const synthRef = useRef<SpeechSynthesis | null>(null)
+
+  const texts = getTexts(language)
+  const quickQuestions = getQuickQuestions(language)
+
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
+    body: { language },
   })
 
   const isLoading = status === "streaming" || status === "submitted"
+
+  // Initialize speech synthesis
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      synthRef.current = window.speechSynthesis
+    }
+  }, [])
+
+  // Speak function
+  const speak = useCallback((text: string) => {
+    if (!synthRef.current || !autoSpeak) return
+    
+    // Cancel any ongoing speech
+    synthRef.current.cancel()
+    
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-IN"
+    utterance.rate = 0.9
+    utterance.pitch = 1
+    
+    utterance.onstart = () => setIsSpeaking(true)
+    utterance.onend = () => setIsSpeaking(false)
+    utterance.onerror = () => setIsSpeaking(false)
+    
+    synthRef.current.speak(utterance)
+  }, [language, autoSpeak])
+
+  // Stop speaking
+  const stopSpeaking = useCallback(() => {
+    if (synthRef.current) {
+      synthRef.current.cancel()
+      setIsSpeaking(false)
+    }
+  }, [])
+
+  // Auto-speak last AI message
+  useEffect(() => {
+    if (messages.length > 0 && autoSpeak && !isLoading) {
+      const lastMessage = messages[messages.length - 1]
+      if (lastMessage.role === "assistant") {
+        const text = lastMessage.parts
+          .filter(p => p.type === "text")
+          .map(p => (p as { type: "text"; text: string }).text)
+          .join("")
+        if (text) {
+          speak(text)
+        }
+      }
+    }
+  }, [messages, isLoading, speak, autoSpeak])
+
+  // Initialize speech recognition
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+      if (SpeechRecognition) {
+        recognitionRef.current = new SpeechRecognition()
+        recognitionRef.current.continuous = false
+        recognitionRef.current.interimResults = false
+        recognitionRef.current.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-IN"
+
+        recognitionRef.current.onresult = (event) => {
+          const transcript = event.results[0][0].transcript
+          setInput(transcript)
+          setIsListening(false)
+        }
+
+        recognitionRef.current.onerror = () => {
+          setIsListening(false)
+        }
+
+        recognitionRef.current.onend = () => {
+          setIsListening(false)
+        }
+      }
+    }
+  }, [language])
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -36,27 +190,58 @@ export function ChatInterface() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!input.trim() || isLoading) return
+    stopSpeaking()
     sendMessage({ text: input })
     setInput("")
   }
 
   const handleQuickQuestion = (question: string) => {
     if (isLoading) return
+    stopSpeaking()
     sendMessage({ text: question })
+  }
+
+  const toggleListening = () => {
+    if (!recognitionRef.current) return
+
+    if (isListening) {
+      recognitionRef.current.stop()
+      setIsListening(false)
+    } else {
+      stopSpeaking()
+      recognitionRef.current.start()
+      setIsListening(true)
+    }
   }
 
   return (
     <div className="flex flex-col h-[calc(100vh-80px)] -mx-4 -mt-4">
       {/* Header */}
       <header className="bg-emerald-500 text-white px-4 py-4">
-        <div className="max-w-lg mx-auto flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-            <Sprout className="w-6 h-6" />
+        <div className="max-w-lg mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
+              <Sprout className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold">{texts.title}</h1>
+              <p className="text-xs text-white/80">{texts.subtitle}</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-semibold">కిసాన్ దోస్త్ AI</h1>
-            <p className="text-xs text-white/80">వ్యవసాయం గురించి ఏదైనా అడగండి</p>
-          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "text-white hover:bg-white/20",
+              autoSpeak && "bg-white/20"
+            )}
+            onClick={() => {
+              if (isSpeaking) stopSpeaking()
+              setAutoSpeak(!autoSpeak)
+            }}
+          >
+            {autoSpeak ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+          </Button>
         </div>
       </header>
 
@@ -68,15 +253,12 @@ export function ChatInterface() {
               <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
                 <Sparkles className="w-8 h-8 text-emerald-600" />
               </div>
-              <h2 className="text-xl font-semibold mb-2 text-gray-800">నమస్కారం, రైతు!</h2>
-              <p className="text-gray-500 mb-6">
-                నేను మీ డిజిటల్ వ్యవసాయ సహాయకుడిని. పంటలు, వాతావరణం, 
-                మార్కెట్ ధరలు లేదా ఏదైనా వ్యవసాయ సలహా గురించి నన్ను అడగండి.
-              </p>
+              <h2 className="text-xl font-semibold mb-2 text-gray-800">{texts.greeting}</h2>
+              <p className="text-gray-500 mb-6">{texts.welcomeText}</p>
               
               {/* Quick Questions */}
               <div className="space-y-2">
-                <p className="text-sm text-gray-500 mb-3">త్వరిత ప్రశ్నలు:</p>
+                <p className="text-sm text-gray-500 mb-3">{texts.quickQuestions}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {quickQuestions.map((question, index) => (
                     <Button
@@ -124,7 +306,7 @@ export function ChatInterface() {
                         : "bg-white border-gray-200"
                     )}
                   >
-                    <div className="text-sm whitespace-pre-wrap">
+                    <div className="text-sm whitespace-pre-wrap leading-relaxed">
                       {message.parts.map((part, index) => {
                         if (part.type === "text") {
                           return <span key={index}>{part.text}</span>
@@ -132,6 +314,23 @@ export function ChatInterface() {
                         return null
                       })}
                     </div>
+                    {message.role === "assistant" && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mt-2 h-6 text-xs text-gray-500 hover:text-emerald-600 p-0"
+                        onClick={() => {
+                          const text = message.parts
+                            .filter(p => p.type === "text")
+                            .map(p => (p as { type: "text"; text: string }).text)
+                            .join("")
+                          speak(text)
+                        }}
+                      >
+                        <Volume2 className="w-3 h-3 mr-1" />
+                        {isSpeaking ? "..." : ""}
+                      </Button>
+                    )}
                   </Card>
                 </div>
               ))}
@@ -143,7 +342,7 @@ export function ChatInterface() {
                   <Card className="px-4 py-3 bg-white border-gray-200 shadow-sm">
                     <div className="flex items-center gap-2 text-sm text-gray-500">
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>ఆలోచిస్తున్నాను...</span>
+                      <span>{texts.thinking}</span>
                     </div>
                   </Card>
                 </div>
@@ -154,6 +353,16 @@ export function ChatInterface() {
         </div>
       </div>
 
+      {/* Listening indicator */}
+      {isListening && (
+        <div className="bg-red-50 border-t border-red-100 px-4 py-3">
+          <div className="max-w-lg mx-auto flex items-center justify-center gap-2 text-red-600">
+            <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse" />
+            <span className="text-sm font-medium">{texts.listening} - {texts.speakNow}</span>
+          </div>
+        </div>
+      )}
+
       {/* Input Area */}
       <div className="border-t border-gray-200 bg-white px-4 py-3">
         <div className="max-w-lg mx-auto">
@@ -163,17 +372,21 @@ export function ChatInterface() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="మీ ప్రశ్న టైప్ చేయండి..."
+                placeholder={texts.placeholder}
                 className="w-full px-4 py-3 pr-12 rounded-full border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500"
-                disabled={isLoading}
+                disabled={isLoading || isListening}
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                className={cn(
+                  "absolute right-2 top-1/2 -translate-y-1/2",
+                  isListening ? "text-red-500 hover:text-red-600" : "text-gray-400 hover:text-gray-600"
+                )}
+                onClick={toggleListening}
               >
-                <Mic className="w-5 h-5" />
+                {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
               </Button>
             </div>
             <Button
@@ -193,4 +406,12 @@ export function ChatInterface() {
       </div>
     </div>
   )
+}
+
+// Add type declarations for Web Speech API
+declare global {
+  interface Window {
+    SpeechRecognition: typeof SpeechRecognition
+    webkitSpeechRecognition: typeof SpeechRecognition
+  }
 }

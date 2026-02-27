@@ -4,6 +4,11 @@ import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft, ChevronRight, Plus, Sprout, Droplets, Bug } from "lucide-react"
+import { Language } from "@/lib/auth-context"
+
+interface FarmCalendarProps {
+  language: Language
+}
 
 interface CalendarEvent {
   id: string
@@ -30,14 +35,40 @@ const eventTypeConfig = {
   fertilizer: { icon: Sprout, color: "bg-purple-100 text-purple-700", borderColor: "border-l-purple-500" },
 }
 
-const months = [
-  "జనవరి", "ఫిబ్రవరి", "మార్చి", "ఏప్రిల్", "మే", "జూన్",
-  "జూలై", "ఆగస్టు", "సెప్టెంబర్", "అక్టోబర్", "నవంబర్", "డిసెంబర్"
-]
+const getTexts = (language: Language) => {
+  switch (language) {
+    case "telugu":
+      return {
+        title: "వ్యవసాయ క్యాలెండర్",
+        subtitle: "మీ వ్యవసాయ పనులను ప్లాన్ చేయండి",
+        upcomingTasks: "రాబోయే పనులు",
+        add: "జోడించు",
+        months: ["జనవరి", "ఫిబ్రవరి", "మార్చి", "ఏప్రిల్", "మే", "జూన్", "జూలై", "ఆగస్టు", "సెప్టెంబర్", "అక్టోబర్", "నవంబర్", "డిసెంబర్"],
+        daysOfWeek: ["ఆది", "సోమ", "మంగళ", "బుధ", "గురు", "శుక్ర", "శని"],
+      }
+    case "hindi":
+      return {
+        title: "कृषि कैलेंडर",
+        subtitle: "अपने कृषि कार्यों की योजना बनाएं",
+        upcomingTasks: "आगामी कार्य",
+        add: "जोड़ें",
+        months: ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
+        daysOfWeek: ["रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि"],
+      }
+    default:
+      return {
+        title: "Farm Calendar",
+        subtitle: "Plan your farming activities",
+        upcomingTasks: "Upcoming Tasks",
+        add: "Add",
+        months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+        daysOfWeek: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      }
+  }
+}
 
-const daysOfWeek = ["ఆది", "సోమ", "మంగళ", "బుధ", "గురు", "శుక్ర", "శని"]
-
-export function FarmCalendar() {
+export function FarmCalendar({ language }: FarmCalendarProps) {
+  const texts = getTexts(language)
   const [currentDate, setCurrentDate] = useState(new Date(2026, 1, 27)) // Feb 27, 2026
   
   const year = currentDate.getFullYear()
@@ -71,8 +102,8 @@ export function FarmCalendar() {
     <div className="flex flex-col gap-4 pb-4 -mx-4 -mt-4">
       {/* Header */}
       <div className="px-4 pt-4">
-        <h1 className="text-xl font-semibold text-gray-800">వ్యవసాయ క్యాలెండర్</h1>
-        <p className="text-sm text-gray-500">మీ వ్యవసాయ పనులను ప్లాన్ చేయండి</p>
+        <h1 className="text-xl font-semibold text-gray-800">{texts.title}</h1>
+        <p className="text-sm text-gray-500">{texts.subtitle}</p>
       </div>
 
       {/* Calendar Card */}
@@ -85,7 +116,7 @@ export function FarmCalendar() {
                 <ChevronLeft className="h-5 w-5" />
               </Button>
               <h2 className="font-semibold text-gray-800">
-                {months[month]} {year}
+                {texts.months[month]} {year}
               </h2>
               <Button variant="ghost" size="icon" onClick={nextMonth} className="h-8 w-8">
                 <ChevronRight className="h-5 w-5" />
@@ -94,7 +125,7 @@ export function FarmCalendar() {
 
             {/* Days of Week */}
             <div className="grid grid-cols-7 gap-1 mb-2">
-              {daysOfWeek.map((day) => (
+              {texts.daysOfWeek.map((day) => (
                 <div key={day} className="text-center text-xs font-medium text-gray-500 py-1">
                   {day}
                 </div>
@@ -135,10 +166,10 @@ export function FarmCalendar() {
       {/* Upcoming Tasks */}
       <div className="px-4">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-gray-800">రాబోయే పనులు</h2>
+          <h2 className="text-lg font-semibold text-gray-800">{texts.upcomingTasks}</h2>
           <Button size="sm" className="bg-emerald-500 hover:bg-emerald-600 text-white h-8">
             <Plus className="h-4 w-4 mr-1" />
-            జోడించు
+            {texts.add}
           </Button>
         </div>
 
@@ -147,7 +178,7 @@ export function FarmCalendar() {
             const config = eventTypeConfig[event.type]
             const Icon = config.icon
             const eventDate = new Date(event.date)
-            const dateStr = `${eventDate.getDate()} ${months[eventDate.getMonth()].slice(0, 3)}`
+            const dateStr = `${eventDate.getDate()} ${texts.months[eventDate.getMonth()].slice(0, 3)}`
             
             return (
               <Card key={event.id} className={`border-l-4 ${config.borderColor} shadow-sm`}>

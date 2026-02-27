@@ -1,6 +1,8 @@
 "use client"
 
 import { useState } from "react"
+import { AuthProvider, useAuth } from "@/lib/auth-context"
+import { LoginPage } from "@/components/kisan-dost/login-page"
 import { Dashboard } from "@/components/kisan-dost/dashboard"
 import { ChatInterface } from "@/components/kisan-dost/chat-interface"
 import { MyCrops } from "@/components/kisan-dost/my-crops"
@@ -10,19 +12,32 @@ import { BottomNav } from "@/components/kisan-dost/bottom-nav"
 
 export type TabType = "home" | "chat" | "crops" | "market" | "calendar"
 
-export default function KisanDostApp() {
+function AppContent() {
+  const { isAuthenticated, user, language } = useAuth()
   const [activeTab, setActiveTab] = useState<TabType>("home")
+
+  if (!isAuthenticated) {
+    return <LoginPage />
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col max-w-lg mx-auto">
       <main className="flex-1 pb-20 overflow-auto px-4 pt-4">
-        {activeTab === "home" && <Dashboard onNavigate={setActiveTab} />}
-        {activeTab === "chat" && <ChatInterface />}
-        {activeTab === "crops" && <MyCrops />}
-        {activeTab === "market" && <MarketPrices />}
-        {activeTab === "calendar" && <FarmCalendar />}
+        {activeTab === "home" && <Dashboard onNavigate={setActiveTab} userName={user?.name} />}
+        {activeTab === "chat" && <ChatInterface language={language} />}
+        {activeTab === "crops" && <MyCrops language={language} />}
+        {activeTab === "market" && <MarketPrices language={language} />}
+        {activeTab === "calendar" && <FarmCalendar language={language} />}
       </main>
-      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} />
+      <BottomNav activeTab={activeTab} onTabChange={setActiveTab} language={language} />
     </div>
+  )
+}
+
+export default function KisanDostApp() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
   )
 }

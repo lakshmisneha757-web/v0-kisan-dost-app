@@ -4,6 +4,11 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Sprout, Calendar, MapPin, ChevronRight } from "lucide-react"
+import { Language } from "@/lib/auth-context"
+
+interface MyCropsProps {
+  language: Language
+}
 
 interface Crop {
   id: string
@@ -77,15 +82,51 @@ const todaysTasks: Task[] = [
   }
 ]
 
-export function MyCrops() {
+const getTexts = (language: Language) => {
+  switch (language) {
+    case "telugu":
+      return {
+        myCrops: "నా పంటలు",
+        viewAll: "అన్ని చూడండి",
+        todaysTasks: "ఈరోజు పనులు",
+        daysRemaining: "రోజులు మిగిలాయి",
+        acres: "ఎకరాలు",
+        growth: "వృద్ధి",
+        germination: "మొలక",
+      }
+    case "hindi":
+      return {
+        myCrops: "मेरी फसलें",
+        viewAll: "सभी देखें",
+        todaysTasks: "आज के काम",
+        daysRemaining: "दिन शेष",
+        acres: "एकड़",
+        growth: "बढ़ोतरी",
+        germination: "अंकुरण",
+      }
+    default:
+      return {
+        myCrops: "My Crops",
+        viewAll: "View All",
+        todaysTasks: "Today's Tasks",
+        daysRemaining: "days remaining",
+        acres: "acres",
+        growth: "Growth",
+        germination: "Germination",
+      }
+  }
+}
+
+export function MyCrops({ language }: MyCropsProps) {
+  const texts = getTexts(language)
   return (
     <div className="flex flex-col gap-6 pb-4 -mx-4 -mt-4">
       {/* Header */}
       <div className="px-4 pt-4">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-gray-800">నా పంటలు</h1>
+          <h1 className="text-xl font-semibold text-gray-800">{texts.myCrops}</h1>
           <Button variant="link" className="text-emerald-600 p-0 h-auto font-medium">
-            అన్ని చూడండి <ChevronRight className="h-4 w-4 ml-1" />
+            {texts.viewAll} <ChevronRight className="h-4 w-4 ml-1" />
           </Button>
         </div>
       </div>
@@ -120,7 +161,7 @@ export function MyCrops() {
               
               <div className="flex items-center gap-1.5 mt-2 text-sm text-gray-500">
                 <Calendar className="h-3.5 w-3.5" />
-                <span>{crop.daysRemaining} రోజులు మిగిలాయి</span>
+                <span>{crop.daysRemaining} {texts.daysRemaining}</span>
               </div>
             </CardContent>
           </Card>
@@ -130,9 +171,9 @@ export function MyCrops() {
       {/* Today's Tasks Section */}
       <div className="px-4">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-gray-800">ఈరోజు పనులు</h2>
+          <h2 className="text-lg font-semibold text-gray-800">{texts.todaysTasks}</h2>
           <Button variant="link" className="text-emerald-600 p-0 h-auto font-medium">
-            అన్ని చూడండి <ChevronRight className="h-4 w-4 ml-1" />
+            {texts.viewAll} <ChevronRight className="h-4 w-4 ml-1" />
           </Button>
         </div>
 
