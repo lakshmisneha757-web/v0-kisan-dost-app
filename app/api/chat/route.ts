@@ -111,10 +111,13 @@ export async function POST(req: Request) {
       )
     }
 
+    // Get only the last few messages for context to avoid token limits
+    const recentMessages = messages.slice(-10)
+
     const result = streamText({
       model: "openai/gpt-4o-mini",
       system: getSystemPrompt(language),
-      messages: messages.map(m => ({
+      messages: recentMessages.map(m => ({
         role: m.role as "user" | "assistant",
         content: m.content,
       })),

@@ -72,11 +72,11 @@ const getQuickActions = (language: Language) => {
   
   return [
     { id: "chat" as TabType, icon: MessageCircle, label: l.askKisan, labelEn: "Kisan Dost", bgColor: "bg-red-50", iconBg: "bg-red-100", textColor: "text-red-600" },
-    { id: "chat" as TabType, icon: Camera, label: l.plantDoctor, labelEn: "Plant Doctor", bgColor: "bg-orange-50", iconBg: "bg-orange-100", textColor: "text-orange-600" },
+    { id: "plant-doctor" as TabType, icon: Camera, label: l.plantDoctor, labelEn: "Plant Doctor", bgColor: "bg-orange-50", iconBg: "bg-orange-100", textColor: "text-orange-600" },
     { id: "crops" as TabType, icon: Sprout, label: l.myCrops, labelEn: "Crops", bgColor: "bg-green-50", iconBg: "bg-green-100", textColor: "text-green-600" },
     { id: "market" as TabType, icon: TrendingUp, label: l.market, labelEn: "Market", bgColor: "bg-blue-50", iconBg: "bg-blue-100", textColor: "text-blue-600" },
     { id: "calendar" as TabType, icon: Calendar, label: l.calendar, labelEn: "Calendar", bgColor: "bg-purple-50", iconBg: "bg-purple-100", textColor: "text-purple-600" },
-    { id: "home" as TabType, icon: Cloud, label: l.weather, labelEn: "Weather", bgColor: "bg-orange-50", iconBg: "bg-orange-100", textColor: "text-orange-500" },
+    { id: "home" as TabType, icon: Cloud, label: l.weather, labelEn: "Weather", bgColor: "bg-cyan-50", iconBg: "bg-cyan-100", textColor: "text-cyan-600" },
   ]
 }
 

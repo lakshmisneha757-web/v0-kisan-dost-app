@@ -8,9 +8,10 @@ import { ChatInterface } from "@/components/kisan-dost/chat-interface"
 import { MyCrops } from "@/components/kisan-dost/my-crops"
 import { MarketPrices } from "@/components/kisan-dost/market-prices"
 import { FarmCalendar } from "@/components/kisan-dost/farm-calendar"
+import { PlantDoctor } from "@/components/kisan-dost/plant-doctor"
 import { BottomNav } from "@/components/kisan-dost/bottom-nav"
 
-export type TabType = "home" | "chat" | "crops" | "market" | "calendar"
+export type TabType = "home" | "chat" | "crops" | "market" | "calendar" | "plant-doctor"
 
 function AppContent() {
   const { isAuthenticated, user, language } = useAuth()
@@ -28,6 +29,7 @@ function AppContent() {
         {activeTab === "crops" && <MyCrops language={language} />}
         {activeTab === "market" && <MarketPrices language={language} />}
         {activeTab === "calendar" && <FarmCalendar language={language} />}
+        {activeTab === "plant-doctor" && <PlantDoctor language={language} />}
       </main>
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} language={language} />
     </div>
