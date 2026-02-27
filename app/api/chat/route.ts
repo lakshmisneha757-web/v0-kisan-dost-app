@@ -1,4 +1,7 @@
-import { streamText } from "ai"
+import { streamText, convertToModelMessages } from "ai"
+import { createGroq } from "@ai-sdk/groq"
+
+const groq = createGroq({ apiKey: process.env.GROQ_API_KEY })
 
 export const maxDuration = 30
 
@@ -94,7 +97,7 @@ ${baseKnowledge}`
 export async function POST(req: Request) {
   try {
     const body = await req.json()
-    const { messages, language = "english" }: { messages: SimpleMessage[]; language?: string } = body
+    const { messages, language = "english" } = body
 
     if (!messages || messages.length === 0) {
       return new Response(
@@ -103,17 +106,16 @@ export async function POST(req: Request) {
       )
     }
 
-    // Keep last 10 messages to stay within token limits
-    const recentMessages = messages.slice(-10)
+    // Convert UIMessage format (with parts) to ModelMessage format if needed
+    const modelMessages = messages[0]?.parts
+      ? await convertToModelMessages(messages)
+      : messages.slice(-10).map((m: SimpleMessage) => ({ role: m.role, content: m.content }))
 
     const result = streamText({
-      model: "openai/gpt-4o-mini",
+      model: groq("llama-3.3-70b-versatile"),
       system: getSystemPrompt(language),
-      messages: recentMessages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
-      maxOutputTokens: 500,
+      messages: modelMessages,
+      maxOutputTokens: 600,
     })
 
     return result.toUIMessageStreamResponse()

@@ -101,22 +101,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   const quickQuestions = getQuickQuestions(language)
 
   const { messages, sendMessage, status } = useChat({
-    transport: new DefaultChatTransport({
-      api: "/api/chat",
-      prepareSendMessagesRequest: ({ messages }) => ({
-        body: {
-          messages: messages
-            .map((m) => {
-              const textPart = m.parts?.find((p) => p.type === "text")
-              return textPart
-                ? { role: m.role, content: (textPart as { type: "text"; text: string }).text }
-                : null
-            })
-            .filter(Boolean),
-          language,
-        },
-      }),
-    }),
+    transport: new DefaultChatTransport({ api: "/api/chat" }),
   })
 
   const isLoading = status === "streaming" || status === "submitted"
@@ -174,7 +159,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript
       if (transcript) {
-        sendMessage({ text: transcript })
+        sendMessage({ text: transcript }, { body: { language } })
         setInputValue("")
       }
     }
@@ -193,7 +178,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!inputValue.trim() || isLoading) return
-    sendMessage({ text: inputValue.trim() })
+    sendMessage({ text: inputValue.trim() }, { body: { language } })
     setInputValue("")
   }
 
@@ -264,7 +249,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                     size="sm"
                     className="text-xs"
                     onClick={() => {
-                      sendMessage({ text: q })
+                      sendMessage({ text: q }, { body: { language } })
                     }}
                     disabled={isLoading}
                   >
