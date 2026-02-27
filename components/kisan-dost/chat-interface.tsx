@@ -96,8 +96,12 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   const quickQuestions = getQuickQuestions(language)
 
   const { messages, sendMessage, status } = useChat({
-    transport: new DefaultChatTransport({ api: "/api/chat" }),
-    body: { language },
+    transport: new DefaultChatTransport({ 
+      api: "/api/chat",
+      prepareSendMessagesRequest: ({ messages }) => ({
+        body: { messages, language },
+      }),
+    }),
   })
 
   const isLoading = status === "streaming" || status === "submitted"
@@ -106,20 +110,38 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   useEffect(() => {
     if (typeof window !== "undefined") {
       synthRef.current = window.speechSynthesis
+      // Load voices
+      const loadVoices = () => {
+        synthRef.current?.getVoices()
+      }
+      loadVoices()
+      if (synthRef.current) {
+        synthRef.current.onvoiceschanged = loadVoices
+      }
     }
   }, [])
 
   // Speak function
-  const speak = useCallback((text: string) => {
-    if (!synthRef.current || !autoSpeak) return
+  const speak = useCallback((text: string, forceSpeak = false) => {
+    if (!synthRef.current) return
+    if (!forceSpeak && !autoSpeak) return
     
     // Cancel any ongoing speech
     synthRef.current.cancel()
     
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-IN"
-    utterance.rate = 0.9
+    utterance.rate = 0.85
     utterance.pitch = 1
+    utterance.volume = 1
+    
+    // Try to find a voice that matches the language
+    const voices = synthRef.current.getVoices()
+    const langCode = language === "telugu" ? "te" : language === "hindi" ? "hi" : "en"
+    const preferredVoice = voices.find(v => v.lang.startsWith(langCode))
+    if (preferredVoice) {
+      utterance.voice = preferredVoice
+    }
     
     utterance.onstart = () => setIsSpeaking(true)
     utterance.onend = () => setIsSpeaking(false)
@@ -159,16 +181,27 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       if (SpeechRecognition) {
         recognitionRef.current = new SpeechRecognition()
         recognitionRef.current.continuous = false
-        recognitionRef.current.interimResults = false
+        recognitionRef.current.interimResults = true
         recognitionRef.current.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-IN"
 
         recognitionRef.current.onresult = (event) => {
           const transcript = event.results[0][0].transcript
+          const isFinal = event.results[0].isFinal
           setInput(transcript)
-          setIsListening(false)
+          if (isFinal) {
+            setIsListening(false)
+            // Auto-send after voice input
+            if (transcript.trim()) {
+              setTimeout(() => {
+                sendMessage({ text: transcript })
+                setInput("")
+              }, 500)
+            }
+          }
         }
 
-        recognitionRef.current.onerror = () => {
+        recognitionRef.current.onerror = (event) => {
+          console.log("[v0] Speech recognition error:", event.error)
           setIsListening(false)
         }
 
@@ -177,7 +210,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
         }
       }
     }
-  }, [language])
+  }, [language, sendMessage])
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -324,11 +357,11 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                             .filter(p => p.type === "text")
                             .map(p => (p as { type: "text"; text: string }).text)
                             .join("")
-                          speak(text)
+                          speak(text, true)
                         }}
                       >
                         <Volume2 className="w-3 h-3 mr-1" />
-                        {isSpeaking ? "..." : ""}
+                        {language === "telugu" ? "వినండి" : language === "hindi" ? "सुनें" : "Listen"}
                       </Button>
                     )}
                   </Card>
