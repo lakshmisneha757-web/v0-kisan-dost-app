@@ -67,10 +67,13 @@ ${baseKnowledge}`
   }
 }
 
+type MessagePart = { type: string; text?: string }
+type IncomingMessage = { role: string; content?: string; parts?: MessagePart[] }
+
 export async function POST(req: Request) {
   try {
     const body = await req.json()
-    const { messages, language = "english" } = body
+    const { messages, language = "english" }: { messages: IncomingMessage[]; language?: string } = body
 
     if (!messages || messages.length === 0) {
       return new Response(JSON.stringify({ error: "No messages provided" }), {
@@ -90,22 +93,28 @@ export async function POST(req: Request) {
     // Normalize messages — handle both UIMessage (parts[]) and plain {role, content} formats
     const normalizedMessages = messages
       .slice(-10)
-      .map((m: { role: string; content?: string; parts?: { type: string; text?: string }[] }) => {
-        if (m.content) {
-          return { role: m.role, content: m.content }
-        }
-        if (m.parts) {
-          const text = m.parts
+      .map((m) => {
+        let content = ""
+        if (typeof m.content === "string" && m.content) {
+          content = m.content
+        } else if (Array.isArray(m.parts)) {
+          content = m.parts
             .filter((p) => p.type === "text")
-            .map((p) => p.text || "")
+            .map((p) => p.text ?? "")
             .join("")
-          return { role: m.role, content: text }
         }
-        return null
+        return content ? { role: m.role, content } : null
       })
-      .filter(Boolean)
+      .filter(Boolean) as { role: string; content: string }[]
 
-    // Call Groq REST API directly with streaming
+    if (normalizedMessages.length === 0) {
+      return new Response(JSON.stringify({ error: "No valid message content found" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      })
+    }
+
+    // Call Groq REST API directly — no AI SDK gateway involved
     const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -126,14 +135,14 @@ export async function POST(req: Request) {
 
     if (!groqResponse.ok) {
       const errText = await groqResponse.text()
-      console.error("[chat route] Groq error:", groqResponse.status, errText)
+      console.error("[chat route] Groq API error:", groqResponse.status, errText)
       return new Response(JSON.stringify({ error: "Groq API error", details: errText }), {
         status: groqResponse.status,
         headers: { "Content-Type": "application/json" },
       })
     }
 
-    // Stream the response as plain text/event-stream directly to client
+    // Forward Groq's SSE stream directly to the client but re-encode as AI SDK data stream
     const encoder = new TextEncoder()
     const stream = new ReadableStream({
       async start(controller) {
@@ -148,32 +157,38 @@ export async function POST(req: Request) {
 
             buffer += decoder.decode(value, { stream: true })
             const lines = buffer.split("\n")
-            buffer = lines.pop() || ""
+            buffer = lines.pop() ?? ""
 
             for (const line of lines) {
               const trimmed = line.trim()
-              if (!trimmed || trimmed === "data: [DONE]") continue
+              if (!trimmed || trimmed === "data: [DONE]") {
+                if (trimmed === "data: [DONE]") {
+                  controller.enqueue(encoder.encode(`d:{"finishReason":"stop","usage":{}}\n`))
+                }
+                continue
+              }
               if (trimmed.startsWith("data: ")) {
                 try {
                   const json = JSON.parse(trimmed.slice(6))
                   const delta = json.choices?.[0]?.delta?.content
                   if (delta) {
-                    // Send as SSE text-delta chunk compatible with AI SDK useChat
-                    const chunk = `0:${JSON.stringify(delta)}\n`
-                    controller.enqueue(encoder.encode(chunk))
+                    // AI SDK v3 data stream format: "0:<json-encoded-text>\n"
+                    controller.enqueue(encoder.encode(`0:${JSON.stringify(delta)}\n`))
                   }
-                  // Check finish reason
                   const finishReason = json.choices?.[0]?.finish_reason
-                  if (finishReason) {
-                    const finishChunk = `d:{"finishReason":"${finishReason}","usage":{}}\n`
-                    controller.enqueue(encoder.encode(finishChunk))
+                  if (finishReason && finishReason !== "null") {
+                    controller.enqueue(
+                      encoder.encode(`d:{"finishReason":"${finishReason}","usage":{}}\n`)
+                    )
                   }
                 } catch {
-                  // skip malformed lines
+                  // skip malformed JSON lines
                 }
               }
             }
           }
+        } catch (err) {
+          console.error("[chat route] Stream read error:", err)
         } finally {
           controller.close()
         }
@@ -181,17 +196,19 @@ export async function POST(req: Request) {
     })
 
     return new Response(stream, {
+      status: 200,
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "X-Vercel-AI-Data-Stream": "v1",
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
+        "Transfer-Encoding": "chunked",
       },
     })
   } catch (error) {
-    console.error("[chat route] Error:", error)
+    console.error("[chat route] Unexpected error:", error)
     return new Response(
-      JSON.stringify({ error: "Failed to process chat request", details: String(error) }),
+      JSON.stringify({ error: "Failed to process request", details: String(error) }),
       { status: 500, headers: { "Content-Type": "application/json" } }
     )
   }
