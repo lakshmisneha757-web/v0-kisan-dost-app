@@ -25,7 +25,7 @@ function AppContent() {
     <div className="min-h-screen bg-gray-50 flex flex-col max-w-lg mx-auto">
       <main className="flex-1 pb-20 overflow-auto px-4 pt-4">
         {activeTab === "home" && <Dashboard onNavigate={setActiveTab} userName={user?.name} />}
-        {activeTab === "chat" && <ChatInterface language={language} />}
+        {activeTab === "chat" && <ChatInterface />}
         {activeTab === "crops" && <MyCrops language={language} />}
         {activeTab === "market" && <MarketPrices language={language} />}
         {activeTab === "calendar" && <FarmCalendar language={language} />}

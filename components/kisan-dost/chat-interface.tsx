@@ -1,18 +1,19 @@
 "use client"
 
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Send, Mic, MicOff, Sprout, User, Loader2, Sparkles, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
-import { Language } from "@/lib/auth-context"
+import { useAuth, Language } from "@/lib/auth-context"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
-import { useState } from "react"
 
-interface ChatInterfaceProps {
-  language: Language
-}
+const LANGUAGE_OPTIONS: { value: Language; label: string }[] = [
+  { value: "telugu", label: "తెలుగు" },
+  { value: "hindi", label: "हिंदी" },
+  { value: "english", label: "English" },
+]
 
 const getQuickQuestions = (language: Language) => {
   switch (language) {
@@ -54,7 +55,7 @@ const getTexts = (language: Language) => {
         listening: "వింటున్నాను...",
         speakNow: "మాట్లాడండి",
         listen: "వినండి",
-        error: "క్షమించండి, తప్పు జరిగింది. మళ్లీ ప్రయత్నించండి.",
+        language: "భాష",
       }
     case "hindi":
       return {
@@ -68,7 +69,7 @@ const getTexts = (language: Language) => {
         listening: "सुन रहा हूं...",
         speakNow: "बोलें",
         listen: "सुनें",
-        error: "क्षमा करें, कुछ गलत हुआ। फिर से प्रयास करें।",
+        language: "भाषा",
       }
     default:
       return {
@@ -82,16 +83,18 @@ const getTexts = (language: Language) => {
         listening: "Listening...",
         speakNow: "Speak now",
         listen: "Listen",
-        error: "Sorry, something went wrong. Please try again.",
+        language: "Language",
       }
   }
 }
 
-export function ChatInterface({ language }: ChatInterfaceProps) {
+export function ChatInterface() {
+  const { language, setLanguage } = useAuth()
   const [isListening, setIsListening] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [autoSpeak, setAutoSpeak] = useState(false)
   const [inputValue, setInputValue] = useState("")
+  const [showLangMenu, setShowLangMenu] = useState(false)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
@@ -113,7 +116,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     }
   }, [])
 
-  // Speak text
   const speak = useCallback(
     (text: string) => {
       if (!synthRef.current || !text) return
@@ -145,7 +147,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     if (textPart?.text) speak(textPart.text)
   }, [status, autoSpeak, messages, speak])
 
-  // Initialize speech recognition
+  // Re-init speech recognition when language changes
   useEffect(() => {
     if (typeof window === "undefined") return
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -155,7 +157,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     recognition.continuous = false
     recognition.interimResults = false
     recognition.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-US"
-
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript
       if (transcript) {
@@ -165,7 +166,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     }
     recognition.onerror = () => setIsListening(false)
     recognition.onend = () => setIsListening(false)
-
     recognitionRef.current = recognition
     return () => recognition.abort()
   }, [language, sendMessage])
@@ -193,7 +193,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     }
   }
 
-  // Extract text content from a message's parts
   const getMessageText = (parts: { type: string; text?: string }[] | undefined) => {
     if (!parts) return ""
     return parts
@@ -201,6 +200,8 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       .map((p) => p.text)
       .join("")
   }
+
+  const currentLangLabel = LANGUAGE_OPTIONS.find((o) => o.value === language)?.label ?? "తెలుగు"
 
   return (
     <div className="flex flex-col h-[calc(100vh-80px)] -mx-4 -mt-4">
@@ -216,19 +217,62 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
               <p className="text-xs text-white/80">{texts.subtitle}</p>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn("text-white hover:bg-white/20", autoSpeak && "bg-white/20")}
-            onClick={() => {
-              stopSpeaking()
-              setAutoSpeak(!autoSpeak)
-            }}
-          >
-            {autoSpeak ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
-          </Button>
+
+          <div className="flex items-center gap-1">
+            {/* Language selector */}
+            <div className="relative">
+              <button
+                onClick={() => setShowLangMenu((v) => !v)}
+                className="flex items-center gap-1 bg-white/20 hover:bg-white/30 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
+              >
+                <span>{currentLangLabel}</span>
+                <svg className="w-3 h-3 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+              {showLangMenu && (
+                <div className="absolute right-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden z-50 min-w-[120px]">
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => {
+                        setLanguage(opt.value)
+                        setShowLangMenu(false)
+                      }}
+                      className={cn(
+                        "w-full text-left px-4 py-2.5 text-sm transition-colors",
+                        language === opt.value
+                          ? "bg-emerald-50 text-emerald-700 font-semibold"
+                          : "text-gray-700 hover:bg-gray-50"
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Auto-speak toggle */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn("text-white hover:bg-white/20 w-8 h-8", autoSpeak && "bg-white/20")}
+              onClick={() => {
+                stopSpeaking()
+                setAutoSpeak(!autoSpeak)
+              }}
+            >
+              {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </Button>
+          </div>
         </div>
       </header>
+
+      {/* Dismiss lang menu on outside click */}
+      {showLangMenu && (
+        <div className="fixed inset-0 z-40" onClick={() => setShowLangMenu(false)} />
+      )}
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-4 bg-gray-50">
@@ -248,9 +292,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                     variant="outline"
                     size="sm"
                     className="text-xs"
-                    onClick={() => {
-                      sendMessage({ text: q }, { body: { language } })
-                    }}
+                    onClick={() => sendMessage({ text: q }, { body: { language } })}
                     disabled={isLoading}
                   >
                     {q}
