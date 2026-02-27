@@ -11,6 +11,7 @@ import { MarketPrices } from "@/components/kisan-dost/market-prices"
 import { FarmCalendar } from "@/components/kisan-dost/farm-calendar"
 import { PlantDoctor } from "@/components/kisan-dost/plant-doctor"
 import { BottomNav } from "@/components/kisan-dost/bottom-nav"
+import { FloatingAuraButton } from "@/components/kisan-dost/floating-aura-button"
 
 export type TabType = "home" | "chat" | "crops" | "market" | "calendar" | "plant-doctor"
 
@@ -24,16 +25,19 @@ function AppContent() {
     setHasSeenWelcome(!!seen)
   }, [])
 
-  // Show nothing while checking welcome state to avoid flash
+  // Loading state
   if (hasSeenWelcome === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-emerald-50">
-        <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-gray-950">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+          <p className="text-gray-400 text-sm">Loading...</p>
+        </div>
       </div>
     )
   }
 
-  // Show AI Welcome screen before anything else (first-time users)
+  // AI Welcome screen for first-time users
   if (!hasSeenWelcome) {
     return (
       <AIWelcome
@@ -45,10 +49,12 @@ function AppContent() {
     )
   }
 
+  // Login screen
   if (!isAuthenticated) {
     return <LoginPage />
   }
 
+  // Main app with floating Aura AI button
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col max-w-lg mx-auto">
       <main className="flex-1 pb-20 overflow-auto px-4 pt-4">
@@ -60,6 +66,9 @@ function AppContent() {
         {activeTab === "plant-doctor" && <PlantDoctor language={language} />}
       </main>
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} language={language} />
+
+      {/* Floating Aura AI Assistant - available on all screens except chat */}
+      {activeTab !== "chat" && <FloatingAuraButton language={language} />}
     </div>
   )
 }

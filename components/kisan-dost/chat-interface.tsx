@@ -191,8 +191,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
         const lines = buffer.split("\n")
         buffer = lines.pop() || "" // Keep incomplete line in buffer
         
-        console.log("[v0] Stream lines:", lines)
-
         for (const line of lines) {
           const trimmed = line.trim()
           if (!trimmed) continue
