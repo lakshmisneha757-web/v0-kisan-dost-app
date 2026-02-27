@@ -25,6 +25,7 @@ import type { TabType } from "@/app/page"
 import { Language } from "@/lib/auth-context"
 import { SettingsModal } from "./settings-modal"
 import { NotificationsPanel } from "./notifications-panel"
+import { AISuggestions } from "./ai-suggestions"
 
 interface WeatherData {
   temperature: number
@@ -289,6 +290,9 @@ export function Dashboard({ onNavigate, userName = "Farmer" }: DashboardProps) {
             )
           })}
         </div>
+
+        {/* AI Suggestions */}
+        <AISuggestions language={language} onNavigate={onNavigate} />
       </div>
 
       {/* Settings Modal */}

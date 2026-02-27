@@ -1,7 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { AuthProvider, useAuth } from "@/lib/auth-context"
+import { AIWelcome } from "@/components/kisan-dost/ai-welcome"
 import { LoginPage } from "@/components/kisan-dost/login-page"
 import { Dashboard } from "@/components/kisan-dost/dashboard"
 import { ChatInterface } from "@/components/kisan-dost/chat-interface"
@@ -16,6 +17,33 @@ export type TabType = "home" | "chat" | "crops" | "market" | "calendar" | "plant
 function AppContent() {
   const { isAuthenticated, user, language } = useAuth()
   const [activeTab, setActiveTab] = useState<TabType>("home")
+  const [hasSeenWelcome, setHasSeenWelcome] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    const seen = localStorage.getItem("kisan-dost-welcome-seen")
+    setHasSeenWelcome(!!seen)
+  }, [])
+
+  // Show nothing while checking welcome state to avoid flash
+  if (hasSeenWelcome === null) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-emerald-50">
+        <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  // Show AI Welcome screen before anything else (first-time users)
+  if (!hasSeenWelcome) {
+    return (
+      <AIWelcome
+        onGetStarted={() => {
+          localStorage.setItem("kisan-dost-welcome-seen", "true")
+          setHasSeenWelcome(true)
+        }}
+      />
+    )
+  }
 
   if (!isAuthenticated) {
     return <LoginPage />
