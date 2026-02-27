@@ -146,48 +146,57 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       setChatMessages(prev => [...prev, { id: assistantId, role: "assistant", content: "" }])
 
       if (reader) {
+        let buffer = ""
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
 
-          const chunk = decoder.decode(value, { stream: true })
-          const lines = chunk.split("\n")
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split("\n")
+          buffer = lines.pop() || ""
 
           for (const line of lines) {
-            if (line.startsWith("data: ")) {
-              const data = line.slice(6)
-              if (data === "[DONE]") continue
-              
+            const trimmedLine = line.trim()
+            if (!trimmedLine) continue
+            
+            // Handle data stream format: 0:"text" for text chunks
+            if (trimmedLine.startsWith('0:"')) {
               try {
-                const parsed = JSON.parse(data)
-                if (parsed.type === "text-delta" && parsed.delta) {
-                  assistantContent += parsed.delta
-                  setChatMessages(prev => 
-                    prev.map(m => 
-                      m.id === assistantId 
-                        ? { ...m, content: assistantContent }
-                        : m
-                    )
+                // Extract text between 0:" and ending "
+                const text = trimmedLine.slice(3, -1)
+                  .replace(/\\n/g, '\n')
+                  .replace(/\\"/g, '"')
+                  .replace(/\\\\/g, '\\')
+                assistantContent += text
+                setChatMessages(prev => 
+                  prev.map(m => 
+                    m.id === assistantId 
+                      ? { ...m, content: assistantContent }
+                      : m
                   )
-                }
+                )
               } catch {
-                // Skip invalid JSON
+                // Skip parsing errors
               }
             }
           }
         }
       }
-    } catch (error) {
-      console.error("Chat error:", error)
-      setChatMessages(prev => [...prev, {
-        id: (Date.now() + 1).toString(),
-        role: "assistant",
-        content: language === "telugu" 
-          ? "క్షమించండి, ఏదో తప్పు జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి."
-          : language === "hindi"
-          ? "क्षमा करें, कुछ गलत हो गया। कृपया पुनः प्रयास करें।"
-          : "Sorry, something went wrong. Please try again.",
-      }])
+    } catch {
+      const errorMessage = language === "telugu" 
+        ? "క్షమించండి, ఏదో తప్పు జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి."
+        : language === "hindi"
+        ? "क्षमा करें, कुछ गलत हो गया। कृपया पुनः प्रयास करें।"
+        : "Sorry, something went wrong. Please try again."
+      
+      // Update the last message or add new error message
+      setChatMessages(prev => {
+        const last = prev[prev.length - 1]
+        if (last && last.role === "assistant" && !last.content) {
+          return prev.map((m, i) => i === prev.length - 1 ? { ...m, content: errorMessage } : m)
+        }
+        return [...prev, { id: (Date.now() + 1).toString(), role: "assistant", content: errorMessage }]
+      })
     } finally {
       setIsLoading(false)
     }

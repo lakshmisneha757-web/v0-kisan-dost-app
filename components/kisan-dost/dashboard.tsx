@@ -1,5 +1,6 @@
 "use client"
 
+import { useState, useEffect } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { 
   Sun, 
@@ -12,11 +13,27 @@ import {
   Bell,
   Settings,
   Cloud,
-  Camera
+  Camera,
+  CloudRain,
+  CloudSnow,
+  CloudLightning,
+  CloudDrizzle,
+  Loader2
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { TabType } from "@/app/page"
 import { Language } from "@/lib/auth-context"
+import { SettingsModal } from "./settings-modal"
+import { NotificationsPanel } from "./notifications-panel"
+
+interface WeatherData {
+  temperature: number
+  humidity: number
+  windSpeed: number
+  condition: string
+  icon: string
+  location: string
+}
 
 interface DashboardProps {
   onNavigate: (tab: TabType) => void
@@ -79,11 +96,106 @@ const getHelpText = (language: Language) => {
   }
 }
 
+const getWeatherIcon = (icon: string) => {
+  switch (icon) {
+    case "sun": return Sun
+    case "cloud-sun":
+    case "cloud": return Cloud
+    case "cloud-rain": return CloudRain
+    case "cloud-drizzle": return CloudDrizzle
+    case "cloud-snow": return CloudSnow
+    case "cloud-lightning": return CloudLightning
+    default: return Sun
+  }
+}
+
 export function Dashboard({ onNavigate, userName = "Farmer" }: DashboardProps) {
+  const [showSettings, setShowSettings] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
+  const [weather, setWeather] = useState<WeatherData | null>(null)
+  const [isLoadingWeather, setIsLoadingWeather] = useState(true)
+  
   // Get language from localStorage (set during login)
   const language = (typeof window !== "undefined" ? localStorage.getItem("kisan-dost-language") : "telugu") as Language || "telugu"
   const quickActions = getQuickActions(language)
+
+  // Fetch weather based on current location
+  useEffect(() => {
+    const fetchWeather = async () => {
+      setIsLoadingWeather(true)
+      try {
+        if ("geolocation" in navigator) {
+          navigator.geolocation.getCurrentPosition(
+            async (position) => {
+              const { latitude, longitude } = position.coords
+              
+              // Fetch weather data
+              const weatherRes = await fetch(`/api/weather?lat=${latitude}&lon=${longitude}`)
+              const weatherData = await weatherRes.json()
+              
+              // Fetch location name
+              const locationRes = await fetch("/api/weather", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ lat: latitude, lon: longitude }),
+              })
+              const locationData = await locationRes.json()
+              
+              setWeather({
+                temperature: weatherData.temperature || 32,
+                humidity: weatherData.humidity || 65,
+                windSpeed: weatherData.windSpeed || 12,
+                condition: weatherData.condition || "Clear",
+                icon: weatherData.icon || "sun",
+                location: locationData.location || "Unknown Location",
+              })
+              setIsLoadingWeather(false)
+            },
+            () => {
+              // Fallback if geolocation fails
+              setWeather({
+                temperature: 32,
+                humidity: 65,
+                windSpeed: 12,
+                condition: "Clear",
+                icon: "sun",
+                location: "Andhra Pradesh, India",
+              })
+              setIsLoadingWeather(false)
+            }
+          )
+        } else {
+          // No geolocation support - use default
+          setWeather({
+            temperature: 32,
+            humidity: 65,
+            windSpeed: 12,
+            condition: "Clear",
+            icon: "sun",
+            location: "Andhra Pradesh, India",
+          })
+          setIsLoadingWeather(false)
+        }
+      } catch {
+        setWeather({
+          temperature: 32,
+          humidity: 65,
+          windSpeed: 12,
+          condition: "Clear",
+          icon: "sun",
+          location: "Andhra Pradesh, India",
+        })
+        setIsLoadingWeather(false)
+      }
+    }
+
+    fetchWeather()
+  }, [])
+
+  const WeatherIcon = weather ? getWeatherIcon(weather.icon) : Sun
+
   return (
+    <>
     <div className="flex flex-col min-h-full bg-gray-50">
       {/* Green Header */}
       <div className="bg-emerald-500 text-white px-4 pt-4 pb-8 -mx-4 -mt-4">
@@ -93,10 +205,21 @@ export function Dashboard({ onNavigate, userName = "Farmer" }: DashboardProps) {
             <h1 className="text-xl font-semibold">{userName}</h1>
           </div>
           <div className="flex gap-1">
-            <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 h-9 w-9">
+            <Button 
+              variant="ghost" 
+              size="icon" 
+              className="text-white hover:bg-white/20 h-9 w-9 relative"
+              onClick={() => setShowNotifications(true)}
+            >
               <Bell className="h-5 w-5" />
+              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
             </Button>
-            <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 h-9 w-9">
+            <Button 
+              variant="ghost" 
+              size="icon" 
+              className="text-white hover:bg-white/20 h-9 w-9"
+              onClick={() => setShowSettings(true)}
+            >
               <Settings className="h-5 w-5" />
             </Button>
           </div>
@@ -105,26 +228,34 @@ export function Dashboard({ onNavigate, userName = "Farmer" }: DashboardProps) {
         {/* Weather Card */}
         <Card className="bg-emerald-400 border-0 shadow-none">
           <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Sun className="h-14 w-14 text-yellow-300" strokeWidth={1.5} />
-                <div>
-                  <p className="text-4xl font-bold text-white">32°C</p>
-                  <p className="text-sm text-white/90">Sunny</p>
-                </div>
+            {isLoadingWeather ? (
+              <div className="flex items-center justify-center py-4">
+                <Loader2 className="h-8 w-8 text-white animate-spin" />
               </div>
-              <div className="text-right space-y-1">
-                <div className="flex items-center justify-end gap-1.5 text-sm text-white/90">
-                  <Droplets className="h-4 w-4" />
-                  <span>65%</span>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <WeatherIcon className="h-14 w-14 text-yellow-300" strokeWidth={1.5} />
+                    <div>
+                      <p className="text-4xl font-bold text-white">{weather?.temperature || 32}°C</p>
+                      <p className="text-sm text-white/90">{weather?.condition || "Clear"}</p>
+                    </div>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <div className="flex items-center justify-end gap-1.5 text-sm text-white/90">
+                      <Droplets className="h-4 w-4" />
+                      <span>{weather?.humidity || 65}%</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 text-sm text-white/90">
+                      <Wind className="h-4 w-4" />
+                      <span>{weather?.windSpeed || 12} km/h</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center justify-end gap-1.5 text-sm text-white/90">
-                  <Wind className="h-4 w-4" />
-                  <span>12 km/h</span>
-                </div>
-              </div>
-            </div>
-            <p className="text-sm text-white/80 mt-2">Andhra Pradesh, India</p>
+                <p className="text-sm text-white/80 mt-2">{weather?.location || "Unknown Location"}</p>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -158,6 +289,13 @@ export function Dashboard({ onNavigate, userName = "Farmer" }: DashboardProps) {
           })}
         </div>
       </div>
+
+      {/* Settings Modal */}
+      <SettingsModal open={showSettings} onOpenChange={setShowSettings} />
+      
+      {/* Notifications Panel */}
+      <NotificationsPanel open={showNotifications} onOpenChange={setShowNotifications} language={language} />
     </div>
+    </>
   )
 }
