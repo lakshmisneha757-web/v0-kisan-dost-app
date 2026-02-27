@@ -96,10 +96,11 @@ const getHelpText = (language: Language) => {
   }
 }
 
-const getWeatherIcon = (icon: string) => {
-  switch (icon) {
+const getWeatherIcon = (iconName: string | undefined) => {
+  if (!iconName) return Sun
+  switch (iconName) {
     case "sun": return Sun
-    case "cloud-sun":
+    case "cloud-sun": return Cloud
     case "cloud": return Cloud
     case "cloud-rain": return CloudRain
     case "cloud-drizzle": return CloudDrizzle
@@ -192,7 +193,7 @@ export function Dashboard({ onNavigate, userName = "Farmer" }: DashboardProps) {
     fetchWeather()
   }, [])
 
-  const WeatherIcon = weather ? getWeatherIcon(weather.icon) : Sun
+  const WeatherIcon = getWeatherIcon(weather?.icon)
 
   return (
     <>

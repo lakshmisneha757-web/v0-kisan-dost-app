@@ -182,24 +182,32 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       // Add empty assistant message
       setMessages(prev => [...prev, { id: assistantId, role: "assistant", content: "" }])
 
+      let buffer = ""
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
 
-        const chunk = decoder.decode(value, { stream: true })
-        const lines = chunk.split("\n")
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split("\n")
+        buffer = lines.pop() || "" // Keep incomplete line in buffer
+        
+        console.log("[v0] Stream lines:", lines)
 
         for (const line of lines) {
           const trimmed = line.trim()
           if (!trimmed) continue
 
-          // Parse AI SDK data stream format: 0:"text content"
+          // Parse AI SDK data stream format
+          // Format: 0:"text" for text chunks
+          // Format: e:{...} for errors
+          // Format: d:{...} for done
           if (trimmed.startsWith("0:")) {
             try {
-              const jsonStr = trimmed.slice(2)
-              const text = JSON.parse(jsonStr)
-              if (typeof text === "string") {
-                fullContent += text
+              // The content after 0: is a JSON string
+              const jsonContent = trimmed.substring(2)
+              const textContent = JSON.parse(jsonContent)
+              if (typeof textContent === "string") {
+                fullContent += textContent
                 setMessages(prev =>
                   prev.map(m =>
                     m.id === assistantId ? { ...m, content: fullContent } : m
@@ -207,7 +215,17 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                 )
               }
             } catch {
-              // Ignore parse errors
+              // If JSON parsing fails, try treating it as raw text
+              const rawText = trimmed.substring(2)
+              if (rawText.startsWith('"') && rawText.endsWith('"')) {
+                const text = rawText.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"')
+                fullContent += text
+                setMessages(prev =>
+                  prev.map(m =>
+                    m.id === assistantId ? { ...m, content: fullContent } : m
+                  )
+                )
+              }
             }
           }
         }
