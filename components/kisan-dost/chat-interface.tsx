@@ -1,8 +1,6 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback } from "react"
-import { useChat } from "@ai-sdk/react"
-import { DefaultChatTransport } from "ai"
 import { Send, Mic, MicOff, Sprout, User, Loader2, Sparkles, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -11,6 +9,12 @@ import { Language } from "@/lib/auth-context"
 
 interface ChatInterfaceProps {
   language: Language
+}
+
+interface Message {
+  id: string
+  role: "user" | "assistant"
+  content: string
 }
 
 const getQuickQuestions = (language: Language) => {
@@ -88,23 +92,108 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   const [isListening, setIsListening] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [autoSpeak, setAutoSpeak] = useState(true)
+  const [chatMessages, setChatMessages] = useState<Message[]>([])
+  const [isLoading, setIsLoading] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
   const synthRef = useRef<SpeechSynthesis | null>(null)
+  const languageRef = useRef(language)
+
+  // Keep language ref updated
+  useEffect(() => {
+    languageRef.current = language
+  }, [language])
 
   const texts = getTexts(language)
   const quickQuestions = getQuickQuestions(language)
 
-  const { messages, sendMessage, status } = useChat({
-    transport: new DefaultChatTransport({ 
-      api: "/api/chat",
-      prepareSendMessagesRequest: ({ messages }) => ({
-        body: { messages, language },
-      }),
-    }),
-  })
+  // Custom sendMessage function that calls the API directly
+  const sendChatMessage = useCallback(async (text: string) => {
+    if (!text.trim() || isLoading) return
 
-  const isLoading = status === "streaming" || status === "submitted"
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      role: "user",
+      content: text,
+    }
+
+    setChatMessages(prev => [...prev, userMessage])
+    setIsLoading(true)
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [...chatMessages, userMessage].map(m => ({
+            role: m.role,
+            content: m.content,
+          })),
+          language: languageRef.current,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error("Failed to get response")
+      }
+
+      const reader = response.body?.getReader()
+      const decoder = new TextDecoder()
+      let assistantContent = ""
+      const assistantId = (Date.now() + 1).toString()
+
+      // Add empty assistant message
+      setChatMessages(prev => [...prev, { id: assistantId, role: "assistant", content: "" }])
+
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+
+          const chunk = decoder.decode(value, { stream: true })
+          const lines = chunk.split("\n")
+
+          for (const line of lines) {
+            if (line.startsWith("data: ")) {
+              const data = line.slice(6)
+              if (data === "[DONE]") continue
+              
+              try {
+                const parsed = JSON.parse(data)
+                if (parsed.type === "text-delta" && parsed.delta) {
+                  assistantContent += parsed.delta
+                  setChatMessages(prev => 
+                    prev.map(m => 
+                      m.id === assistantId 
+                        ? { ...m, content: assistantContent }
+                        : m
+                    )
+                  )
+                }
+              } catch {
+                // Skip invalid JSON
+              }
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error("Chat error:", error)
+      setChatMessages(prev => [...prev, {
+        id: (Date.now() + 1).toString(),
+        role: "assistant",
+        content: language === "telugu" 
+          ? "క్షమించండి, ఏదో తప్పు జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి."
+          : language === "hindi"
+          ? "क्षमा करें, कुछ गलत हो गया। कृपया पुनः प्रयास करें।"
+          : "Sorry, something went wrong. Please try again.",
+      }])
+    } finally {
+      setIsLoading(false)
+    }
+  }, [chatMessages, isLoading, language])
+
+
 
   // Initialize speech synthesis
   useEffect(() => {
@@ -160,19 +249,13 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
 
   // Auto-speak last AI message
   useEffect(() => {
-    if (messages.length > 0 && autoSpeak && !isLoading) {
-      const lastMessage = messages[messages.length - 1]
-      if (lastMessage.role === "assistant") {
-        const text = lastMessage.parts
-          .filter(p => p.type === "text")
-          .map(p => (p as { type: "text"; text: string }).text)
-          .join("")
-        if (text) {
-          speak(text)
-        }
+    if (chatMessages.length > 0 && autoSpeak && !isLoading) {
+      const lastMessage = chatMessages[chatMessages.length - 1]
+      if (lastMessage.role === "assistant" && lastMessage.content) {
+        speak(lastMessage.content)
       }
     }
-  }, [messages, isLoading, speak, autoSpeak])
+  }, [chatMessages, isLoading, speak, autoSpeak])
 
   // Initialize speech recognition
   useEffect(() => {
@@ -193,15 +276,14 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
             // Auto-send after voice input
             if (transcript.trim()) {
               setTimeout(() => {
-                sendMessage({ text: transcript })
+                sendChatMessage(transcript)
                 setInput("")
               }, 500)
             }
           }
         }
 
-        recognitionRef.current.onerror = (event) => {
-          console.log("[v0] Speech recognition error:", event.error)
+        recognitionRef.current.onerror = () => {
           setIsListening(false)
         }
 
@@ -210,7 +292,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
         }
       }
     }
-  }, [language, sendMessage])
+  }, [language, sendChatMessage])
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -218,20 +300,20 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
 
   useEffect(() => {
     scrollToBottom()
-  }, [messages])
+  }, [chatMessages])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!input.trim() || isLoading) return
     stopSpeaking()
-    sendMessage({ text: input })
+    sendChatMessage(input)
     setInput("")
   }
 
   const handleQuickQuestion = (question: string) => {
     if (isLoading) return
     stopSpeaking()
-    sendMessage({ text: question })
+    sendChatMessage(question)
   }
 
   const toggleListening = () => {
@@ -281,7 +363,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-4 bg-gray-50">
         <div className="max-w-lg mx-auto space-y-4">
-          {messages.length === 0 ? (
+          {chatMessages.length === 0 ? (
             <div className="text-center py-8">
               <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
                 <Sparkles className="w-8 h-8 text-emerald-600" />
@@ -309,7 +391,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
             </div>
           ) : (
             <>
-              {messages.map((message) => (
+              {chatMessages.map((message) => (
                 <div
                   key={message.id}
                   className={cn(
@@ -340,25 +422,14 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                     )}
                   >
                     <div className="text-sm whitespace-pre-wrap leading-relaxed">
-                      {message.parts.map((part, index) => {
-                        if (part.type === "text") {
-                          return <span key={index}>{part.text}</span>
-                        }
-                        return null
-                      })}
+                      {message.content}
                     </div>
-                    {message.role === "assistant" && (
+                    {message.role === "assistant" && message.content && (
                       <Button
                         variant="ghost"
                         size="sm"
                         className="mt-2 h-6 text-xs text-gray-500 hover:text-emerald-600 p-0"
-                        onClick={() => {
-                          const text = message.parts
-                            .filter(p => p.type === "text")
-                            .map(p => (p as { type: "text"; text: string }).text)
-                            .join("")
-                          speak(text, true)
-                        }}
+                        onClick={() => speak(message.content, true)}
                       >
                         <Volume2 className="w-3 h-3 mr-1" />
                         {language === "telugu" ? "వినండి" : language === "hindi" ? "सुनें" : "Listen"}
@@ -367,7 +438,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                   </Card>
                 </div>
               ))}
-              {isLoading && messages[messages.length - 1]?.role === "user" && (
+              {isLoading && chatMessages[chatMessages.length - 1]?.role === "user" && (
                 <div className="flex gap-3">
                   <div className="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-shrink-0">
                     <Sprout className="w-4 h-4" />

@@ -62,9 +62,6 @@ export async function POST(req: Request) {
     const body = await req.json()
     const { messages, language = "telugu" }: { messages: UIMessage[]; language?: string } = body
 
-    console.log("[v0] Chat API called with language:", language)
-    console.log("[v0] Messages count:", messages?.length)
-
     if (!messages || messages.length === 0) {
       return new Response(
         JSON.stringify({ error: "No messages provided" }),
@@ -73,7 +70,6 @@ export async function POST(req: Request) {
     }
 
     const convertedMessages = await convertToModelMessages(messages)
-    console.log("[v0] Converted messages:", convertedMessages.length)
 
     const result = streamText({
       model: "openai/gpt-4o-mini",
@@ -83,7 +79,6 @@ export async function POST(req: Request) {
 
     return result.toUIMessageStreamResponse()
   } catch (error) {
-    console.error("[v0] Chat API error:", error)
     return new Response(
       JSON.stringify({ error: "Failed to process chat request", details: String(error) }),
       { status: 500, headers: { "Content-Type": "application/json" } }
