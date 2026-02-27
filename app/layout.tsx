@@ -11,9 +11,9 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: 'Kisan Dost - Your Digital Farming Assistant',
-  description: 'AI-powered farming assistant for crop planning, weather updates, market prices, and real-time agricultural advisory in Hindi and English.',
-  keywords: ['farming', 'agriculture', 'crop planning', 'kisan', 'farmer', 'mandi prices', 'weather'],
+  title: 'కిసాన్ దోస్త్ - మీ డిజిటల్ వ్యవసాయ సహాయకుడు',
+  description: 'పంట ప్రణాళిక, వాతావరణ నవీకరణలు, మార్కెట్ ధరలు మరియు తెలుగు మరియు ఇంగ్లీష్‌లో నిజ-సమయ వ్యవసాయ సలహా కోసం AI-ఆధారిత వ్యవసాయ సహాయకుడు.',
+  keywords: ['farming', 'agriculture', 'crop planning', 'kisan', 'farmer', 'mandi prices', 'weather', 'telugu', 'andhra pradesh'],
 }
 
 export const viewport: Viewport = {
@@ -30,7 +30,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
+    <html lang="te">
       <body className={`${poppins.variable} font-sans antialiased`}>
         {children}
         <Toaster position="top-center" />
