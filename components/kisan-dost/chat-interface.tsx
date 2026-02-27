@@ -99,6 +99,16 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
   const recognitionRef = useRef<SpeechRecognition | null>(null)
   const synthRef = useRef<SpeechSynthesis | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  // Refs to avoid stale closures
+  const messagesRef = useRef<Message[]>([])
+  const isLoadingRef = useRef(false)
+  const autoSpeakRef = useRef(false)
+  const pendingVoiceTextRef = useRef<string | null>(null)
+
+  // Keep refs in sync
+  useEffect(() => { messagesRef.current = messages }, [messages])
+  useEffect(() => { isLoadingRef.current = isLoading }, [isLoading])
+  useEffect(() => { autoSpeakRef.current = autoSpeak }, [autoSpeak])
 
   const texts = getTexts(language)
   const quickQuestions = getQuickQuestions(language)
@@ -135,11 +145,11 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     }
   }, [])
 
-  // Send message to API
-  const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || isLoading) return
+  // Send message to API (reads from refs to avoid stale closure)
+  const doSend = useCallback(async (text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed || isLoadingRef.current) return
 
-    // Cancel any ongoing request
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
     }
@@ -148,10 +158,10 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     const userMsg: Message = {
       id: `user-${Date.now()}`,
       role: "user",
-      content: text.trim(),
+      content: trimmed,
     }
 
-    const allMessages = [...messages, userMsg]
+    const allMessages = [...messagesRef.current, userMsg]
     setMessages(allMessages)
     setInput("")
     setIsLoading(true)
@@ -179,7 +189,6 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       const decoder = new TextDecoder()
       let fullContent = ""
 
-      // Add empty assistant message
       setMessages(prev => [...prev, { id: assistantId, role: "assistant", content: "" }])
 
       let buffer = ""
@@ -189,20 +198,15 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
 
         buffer += decoder.decode(value, { stream: true })
         const lines = buffer.split("\n")
-        buffer = lines.pop() || "" // Keep incomplete line in buffer
+        buffer = lines.pop() || ""
         
         for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
+          const trimmedLine = line.trim()
+          if (!trimmedLine) continue
 
-          // Parse AI SDK data stream format
-          // Format: 0:"text" for text chunks
-          // Format: e:{...} for errors
-          // Format: d:{...} for done
-          if (trimmed.startsWith("0:")) {
+          if (trimmedLine.startsWith("0:")) {
             try {
-              // The content after 0: is a JSON string
-              const jsonContent = trimmed.substring(2)
+              const jsonContent = trimmedLine.substring(2)
               const textContent = JSON.parse(jsonContent)
               if (typeof textContent === "string") {
                 fullContent += textContent
@@ -213,11 +217,10 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                 )
               }
             } catch {
-              // If JSON parsing fails, try treating it as raw text
-              const rawText = trimmed.substring(2)
+              const rawText = trimmedLine.substring(2)
               if (rawText.startsWith('"') && rawText.endsWith('"')) {
-                const text = rawText.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"')
-                fullContent += text
+                const extracted = rawText.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"')
+                fullContent += extracted
                 setMessages(prev =>
                   prev.map(m =>
                     m.id === assistantId ? { ...m, content: fullContent } : m
@@ -229,15 +232,32 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
         }
       }
 
-      // Auto-speak if enabled
-      if (autoSpeak && fullContent) {
+      // Process remaining buffer
+      if (buffer.trim()) {
+        const trimmedLine = buffer.trim()
+        if (trimmedLine.startsWith("0:")) {
+          try {
+            const textContent = JSON.parse(trimmedLine.substring(2))
+            if (typeof textContent === "string") {
+              fullContent += textContent
+              setMessages(prev =>
+                prev.map(m =>
+                  m.id === assistantId ? { ...m, content: fullContent } : m
+                )
+              )
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      if (autoSpeakRef.current && fullContent) {
         speak(fullContent)
       }
 
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return
-      }
+      if (err instanceof Error && err.name === "AbortError") return
       
       const errorMsg = language === "telugu"
         ? "క్షమించండి, తప్పు జరిగింది. మళ్లీ ప్రయత్నించండి."
@@ -252,24 +272,24 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     } finally {
       setIsLoading(false)
     }
-  }, [messages, isLoading, language, autoSpeak, speak])
+  }, [language, speak])
 
   // Initialize speech recognition
   useEffect(() => {
     if (typeof window === "undefined") return
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!SpeechRecognition) return
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SR) return
 
-    const recognition = new SpeechRecognition()
+    const recognition = new SR()
     recognition.continuous = false
     recognition.interimResults = false
     recognition.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-US"
 
-    recognition.onresult = (event) => {
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
       const transcript = event.results[0][0].transcript
       if (transcript) {
-        sendMessage(transcript)
+        pendingVoiceTextRef.current = transcript
       }
     }
 
@@ -281,7 +301,16 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
     return () => {
       recognition.abort()
     }
-  }, [language, sendMessage])
+  }, [language])
+
+  // Process pending voice text (avoids stale closure)
+  useEffect(() => {
+    if (pendingVoiceTextRef.current && !isLoading) {
+      const text = pendingVoiceTextRef.current
+      pendingVoiceTextRef.current = null
+      doSend(text)
+    }
+  }, [isLoading, doSend])
 
   // Scroll to bottom
   useEffect(() => {
@@ -290,7 +319,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    sendMessage(input)
+    doSend(input)
   }
 
   const toggleListening = () => {
@@ -300,8 +329,12 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
       recognitionRef.current.stop()
     } else {
       stopSpeaking()
-      recognitionRef.current.start()
-      setIsListening(true)
+      try {
+        recognitionRef.current.start()
+        setIsListening(true)
+      } catch {
+        setIsListening(false)
+      }
     }
   }
 
@@ -352,7 +385,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                     variant="outline"
                     size="sm"
                     className="text-xs"
-                    onClick={() => sendMessage(q)}
+                    onClick={() => doSend(q)}
                     disabled={isLoading}
                   >
                     {q}
@@ -393,7 +426,7 @@ export function ChatInterface({ language }: ChatInterfaceProps) {
                         variant="ghost"
                         size="sm"
                         className="mt-1 h-6 text-xs text-gray-500 hover:text-emerald-600 p-0"
-                        onClick={() => speak(msg.content)}
+                        onClick={() => isSpeaking ? stopSpeaking() : speak(msg.content)}
                       >
                         <Volume2 className="w-3 h-3 mr-1" />
                         {texts.listen}

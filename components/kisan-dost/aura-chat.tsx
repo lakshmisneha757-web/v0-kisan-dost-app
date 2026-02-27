@@ -97,71 +97,19 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
   const synthRef = useRef<SpeechSynthesis | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  // Use refs to avoid stale closures in speech recognition callbacks
+  const messagesRef = useRef<Message[]>([])
+  const isLoadingRef = useRef(false)
+  const autoSpeakRef = useRef(true)
+  const pendingVoiceTextRef = useRef<string | null>(null)
+
+  // Keep refs in sync with state
+  useEffect(() => { messagesRef.current = messages }, [messages])
+  useEffect(() => { isLoadingRef.current = isLoading }, [isLoading])
+  useEffect(() => { autoSpeakRef.current = autoSpeak }, [autoSpeak])
 
   const texts = getTexts(language)
   const suggestions = [texts.suggestion1, texts.suggestion2, texts.suggestion3, texts.suggestion4]
-
-  // Initialize speech APIs
-  useEffect(() => {
-    if (typeof window === "undefined") return
-
-    // Speech synthesis
-    if (window.speechSynthesis) {
-      synthRef.current = window.speechSynthesis
-    }
-
-    // Speech recognition
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (SpeechRecognition) {
-      setHasVoiceSupport(true)
-      const recognition = new SpeechRecognition()
-      recognition.continuous = false
-      recognition.interimResults = true
-      recognition.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-US"
-
-      recognition.onresult = (event) => {
-        let interim = ""
-        let final = ""
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const transcript = event.results[i][0].transcript
-          if (event.results[i].isFinal) {
-            final += transcript
-          } else {
-            interim += transcript
-          }
-        }
-        setInterimTranscript(interim)
-        if (final) {
-          setInterimTranscript("")
-          sendMessage(final)
-        }
-      }
-
-      recognition.onerror = () => {
-        setIsListening(false)
-        setInterimTranscript("")
-      }
-      recognition.onend = () => {
-        setIsListening(false)
-        setInterimTranscript("")
-      }
-
-      recognitionRef.current = recognition
-    }
-  }, [language])
-
-  // Handle initial message
-  useEffect(() => {
-    if (initialMessage && messages.length === 0) {
-      sendMessage(initialMessage)
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialMessage])
-
-  // Scroll to bottom
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [messages, interimTranscript])
 
   // Speak text using TTS
   const speak = useCallback((text: string) => {
@@ -184,9 +132,10 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
     }
   }, [])
 
-  // Send message to API
-  const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || isLoading) return
+  // Core send function that reads from refs (no stale closure)
+  const doSend = useCallback(async (text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed || isLoadingRef.current) return
 
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
@@ -196,11 +145,11 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
     const userMsg: Message = {
       id: `user-${Date.now()}`,
       role: "user",
-      content: text.trim(),
+      content: trimmed,
       timestamp: new Date(),
     }
 
-    const allMessages = [...messages, userMsg]
+    const allMessages = [...messagesRef.current, userMsg]
     setMessages(allMessages)
     setInput("")
     setIsLoading(true)
@@ -208,7 +157,7 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
     const assistantId = `assistant-${Date.now()}`
 
     try {
-      const response = await fetch("/api/aura-chat", {
+      const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -218,10 +167,13 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
         signal: abortControllerRef.current.signal,
       })
 
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => "")
+        throw new Error(`HTTP ${response.status}: ${errorText}`)
+      }
 
       const reader = response.body?.getReader()
-      if (!reader) throw new Error("No reader")
+      if (!reader) throw new Error("No response body reader")
 
       const decoder = new TextDecoder()
       let fullContent = ""
@@ -238,12 +190,12 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
         buffer = lines.pop() || ""
 
         for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
+          const trimmedLine = line.trim()
+          if (!trimmedLine) continue
 
-          if (trimmed.startsWith("0:")) {
+          if (trimmedLine.startsWith("0:")) {
             try {
-              const jsonContent = trimmed.substring(2)
+              const jsonContent = trimmedLine.substring(2)
               const textContent = JSON.parse(jsonContent)
               if (typeof textContent === "string") {
                 fullContent += textContent
@@ -252,10 +204,11 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
                 )
               }
             } catch {
-              const rawText = trimmed.substring(2)
+              // Fallback: try raw string extraction
+              const rawText = trimmedLine.substring(2)
               if (rawText.startsWith('"') && rawText.endsWith('"')) {
-                const text = rawText.slice(1, -1).replace(/\\n/g, "\n").replace(/\\"/g, '"')
-                fullContent += text
+                const extracted = rawText.slice(1, -1).replace(/\\n/g, "\n").replace(/\\"/g, '"')
+                fullContent += extracted
                 setMessages((prev) =>
                   prev.map((m) => (m.id === assistantId ? { ...m, content: fullContent } : m))
                 )
@@ -265,7 +218,25 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
         }
       }
 
-      if (autoSpeak && fullContent) {
+      // Process any remaining buffer
+      if (buffer.trim()) {
+        const trimmedLine = buffer.trim()
+        if (trimmedLine.startsWith("0:")) {
+          try {
+            const textContent = JSON.parse(trimmedLine.substring(2))
+            if (typeof textContent === "string") {
+              fullContent += textContent
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, content: fullContent } : m))
+              )
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      if (autoSpeakRef.current && fullContent) {
         speak(fullContent)
       }
     } catch (err) {
@@ -285,11 +256,88 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
     } finally {
       setIsLoading(false)
     }
-  }, [messages, isLoading, language, autoSpeak, speak])
+  }, [language, speak])
+
+  // Initialize speech synthesis
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      synthRef.current = window.speechSynthesis
+    }
+  }, [])
+
+  // Initialize speech recognition
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SR) return
+
+    setHasVoiceSupport(true)
+    const recognition = new SR()
+    recognition.continuous = false
+    recognition.interimResults = true
+    recognition.lang = language === "telugu" ? "te-IN" : language === "hindi" ? "hi-IN" : "en-US"
+
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
+      let interim = ""
+      let finalText = ""
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript
+        if (event.results[i].isFinal) {
+          finalText += transcript
+        } else {
+          interim += transcript
+        }
+      }
+      setInterimTranscript(interim)
+      if (finalText) {
+        setInterimTranscript("")
+        // Store in ref so it gets processed after state settles
+        pendingVoiceTextRef.current = finalText
+      }
+    }
+
+    recognition.onerror = () => {
+      setIsListening(false)
+      setInterimTranscript("")
+    }
+    recognition.onend = () => {
+      setIsListening(false)
+      setInterimTranscript("")
+    }
+
+    recognitionRef.current = recognition
+
+    return () => {
+      recognition.abort()
+    }
+  }, [language])
+
+  // Process pending voice text (avoids stale closure)
+  useEffect(() => {
+    if (pendingVoiceTextRef.current && !isLoading) {
+      const text = pendingVoiceTextRef.current
+      pendingVoiceTextRef.current = null
+      doSend(text)
+    }
+  }, [isLoading, doSend])
+
+  // Handle initial message
+  useEffect(() => {
+    if (initialMessage && messages.length === 0) {
+      doSend(initialMessage)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMessage])
+
+  // Scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  }, [messages, interimTranscript])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    sendMessage(input)
+    doSend(input)
   }
 
   const toggleListening = () => {
@@ -300,8 +348,13 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
     } else {
       stopSpeaking()
       setInterimTranscript("")
-      recognitionRef.current.start()
-      setIsListening(true)
+      try {
+        recognitionRef.current.start()
+        setIsListening(true)
+      } catch {
+        // Recognition might already be running
+        setIsListening(false)
+      }
     }
   }
 
@@ -367,7 +420,7 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
             <div className="flex flex-col items-center justify-center py-8">
               {/* AI Orb */}
               <div className="relative mb-6">
-                <div className="absolute inset-0 rounded-full bg-emerald-400/20 blur-xl animate-pulse" style={{ width: 80, height: 80, top: -8, left: -8 }} />
+                <div className="absolute rounded-full bg-emerald-400/20 blur-xl animate-pulse" style={{ width: 80, height: 80, top: -8, left: -8 }} />
                 <div className="relative w-16 h-16 rounded-full bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-400 flex items-center justify-center shadow-lg shadow-emerald-500/20">
                   <Sprout className="w-8 h-8 text-white" />
                 </div>
@@ -393,7 +446,7 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
                 {suggestions.map((s, i) => (
                   <button
                     key={i}
-                    onClick={() => sendMessage(s)}
+                    onClick={() => doSend(s)}
                     disabled={isLoading}
                     className="text-left text-xs text-gray-300 bg-gray-800/60 border border-gray-700/50 rounded-xl px-3 py-2.5 hover:bg-gray-700/60 hover:border-gray-600 transition-all active:scale-[0.98] disabled:opacity-50"
                   >
@@ -491,12 +544,12 @@ export function AuraChat({ mode = "floating", onClose, language = "english", ini
             </div>
             {/* Sound wave animation */}
             <div className="flex items-center gap-0.5">
-              {[...Array(5)].map((_, i) => (
+              {[1, 2, 3, 4, 5].map((i) => (
                 <div
                   key={i}
                   className="w-1 bg-red-400 rounded-full animate-pulse"
                   style={{
-                    height: `${12 + Math.random() * 16}px`,
+                    height: `${8 + i * 4}px`,
                     animationDelay: `${i * 100}ms`,
                     animationDuration: "0.6s",
                   }}
